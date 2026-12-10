@@ -2693,6 +2693,16 @@
     "sectionResting": "Au repos",
     "sectionWaiting": "Vous attendent",
     "sectionWorking": "En cours",
+
+    "groupBy": "Grouper par",
+
+    "groupByStatus": "Statut",
+
+    "groupByProject": "Projet",
+
+    "projectWaiting": "{count} en attente",
+
+    "unknownProject": "Sans projet",
     "sendReply": "Envoyer",
     "spawnAgent": "Lancer un chat",
     "spawnTitle": "Sélectionner un projet",

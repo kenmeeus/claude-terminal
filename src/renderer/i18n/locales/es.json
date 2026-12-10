@@ -2690,6 +2690,16 @@
     "sectionResting": "En reposo",
     "sectionWaiting": "Te esperan",
     "sectionWorking": "En curso",
+
+    "groupBy": "Agrupar por",
+
+    "groupByStatus": "Estado",
+
+    "groupByProject": "Proyecto",
+
+    "projectWaiting": "{count} en espera",
+
+    "unknownProject": "Sin proyecto",
     "sendReply": "Enviar",
     "spawnAgent": "Iniciar chat",
     "spawnTitle": "Selecciona un proyecto",

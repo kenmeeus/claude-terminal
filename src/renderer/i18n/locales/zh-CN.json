@@ -2693,6 +2693,16 @@
     "sectionResting": "空闲中",
     "sectionWaiting": "等你回应",
     "sectionWorking": "正在进行",
+
+    "groupBy": "分组方式",
+
+    "groupByStatus": "状态",
+
+    "groupByProject": "项目",
+
+    "projectWaiting": "{count} 个等待中",
+
+    "unknownProject": "无项目",
     "sendReply": "发送",
     "spawnAgent": "开始聊天",
     "spawnTitle": "选择一个项目",

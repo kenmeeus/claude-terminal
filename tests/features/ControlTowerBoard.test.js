@@ -563,22 +563,126 @@ describe('ControlTowerPanel board', () => {
     expect(forTab[0].dataset.agentId).toBe(`terminal:${tabId}`);
   });
 
-  // Keep last: hook agents live in module state and have no per-test teardown
-  test('hook events do not collapse open tabs into a single project row', async () => {
-    const { eventBus, EVENT_TYPES } = require('../../src/renderer/events/ClaudeEventBus');
-    projectsState.set({ projects: [{ id: 'p-alpha', name: 'alpha', path: 'C:/work/alpha' }] });
-    loadWithTerminals([
-      makeTerminal(111, { name: 'alpha', projectId: 'p-alpha', path: 'C:/work/alpha', sessionName: 'tab-one' })
-    ]);
-    await settle();
-    eventBus.emit(EVENT_TYPES.SESSION_START, {}, { projectId: 'p-alpha' });
-    // The handler resolves the branch before it registers the card, and the
-    // decision to hide it lands in the next sweep — so two passes.
-    await settle();
-    await settle();
+  // ── Grouping by project ───────────────────────────────────────────────────
 
-    expect(rows().length).toBe(1);
-    expect(rows()[0].dataset.agentId).toBe('terminal:111');
-    projectsState.set({ projects: [] });
+  describe('grouped by project', () => {
+    const { settingsState } = require('../../src/renderer/state/settings.state');
+    const projectHeads = () => [...document.querySelectorAll('.ct-section-project .dash-head-title')]
+      .map(el => el.textContent);
+
+    // setProp, not setSetting: the stored choice is what is under test, not the
+    // debounced write to disk behind it.
+    beforeEach(() => settingsState.setProp('controlTowerGroupBy', 'project'));
+    afterEach(() => {
+      settingsState.setProp('controlTowerGroupBy', 'status');
+      projectsState.set({ projects: [] });
+    });
+
+    test('status is the default reading', () => {
+      settingsState.setProp('controlTowerGroupBy', undefined);
+      loadWithTerminals([]);
+      const active = container.querySelector('.ct-groupby-btn.active');
+      expect(active.dataset.groupBy).toBe('status');
+      expect(active.getAttribute('aria-checked')).toBe('true');
+    });
+
+    test('one section per project, every session under its own', async () => {
+      loadWithTerminals([
+        makeTerminal(201, { name: 'alpha', status: 'working', sessionName: 'one' }),
+        makeTerminal(202, { name: 'alpha', status: 'ready', sessionName: 'two' }),
+        makeTerminal(203, { name: 'beta', status: 'working' })
+      ]);
+      await settle();
+      expect(projectHeads().sort()).toEqual(['alpha', 'beta']);
+      const alpha = document.querySelector('.ct-section-project[data-project="alpha"]');
+      expect(alpha.querySelectorAll('.ct-session').length).toBe(2);
+      expect(alpha.querySelector('.dash-head-count').textContent).toBe('2');
+    });
+
+    test('projects follow the user\'s own project order, not activity', async () => {
+      projectsState.set({ projects: [
+        { id: 'p-z', name: 'zulu', path: 'C:/work/zulu' },
+        { id: 'p-a', name: 'alpha', path: 'C:/work/alpha' }
+      ] });
+      const now = Date.now();
+      loadWithTerminals([
+        makeTerminal(211, { name: 'alpha', path: 'C:/work/alpha', projectId: 'p-a', lastInputAt: now }),
+        makeTerminal(212, { name: 'zulu', path: 'C:/work/zulu', projectId: 'p-z', lastInputAt: now - 3600000 })
+      ]);
+      await settle();
+      expect(projectHeads()).toEqual(['zulu', 'alpha']);
+    });
+
+    test('inside a project the session that needs an answer comes first', async () => {
+      loadWithTerminals([
+        makeTerminal(221, { name: 'alpha', status: 'ready', sessionName: 'resting' }),
+        makeTerminal(222, { name: 'alpha', status: 'working', sessionName: 'busy' }),
+        makeTerminal(223, { name: 'alpha', status: 'ready', sessionName: 'blocked', pendingPermission: { requestId: 'r9' } })
+      ]);
+      await settle();
+      expect(titles()).toEqual(['blocked', 'busy', 'resting']);
+      const section = document.querySelector('.ct-section-project');
+      expect(section.dataset.attention).toBe('true');
+      expect(section.querySelector('.ct-project-waiting').textContent).toContain('1');
+    });
+
+    test('the project is not repeated beside a named session', async () => {
+      loadWithTerminals([makeTerminal(231, { name: 'alpha', sessionName: 'refactor-auth' })]);
+      await settle();
+      expect(rowFor('terminal:231').querySelector('.ct-row-context')).toBeNull();
+    });
+
+    test('a waiting chat session still settles its permission in place', async () => {
+      const sessionId = 'sess-proj-perm';
+      loadWithTerminals([makeTerminal('chat-proj-perm', { name: 'alpha', mode: 'chat' })]);
+      updateTerminal('chat-proj-perm', { claudeSessionId: sessionId });
+      await settle();
+
+      handlers.permission({ sessionId, requestId: 'req-p', toolName: 'Bash', input: { command: 'ls' } });
+      const row = rowFor(`chat:${sessionId}`);
+      expect(row.closest('.ct-section').dataset.section).toBe('project');
+      row.querySelector('.ct-btn-perm-approve').click();
+      expect(api.chat.respondPermission).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'req-p' }));
+    });
+
+    test('the switch regroups the board and remembers the choice', async () => {
+      settingsState.setProp('controlTowerGroupBy', 'status');
+      loadWithTerminals([
+        makeTerminal(241, { name: 'alpha', status: 'working' }),
+        makeTerminal(242, { name: 'beta', status: 'working' })
+      ]);
+      await settle();
+      expect(document.querySelectorAll('.ct-section-project').length).toBe(0);
+
+      container.querySelector('.ct-groupby-btn[data-group-by="project"]').click();
+      expect(settingsState.get().controlTowerGroupBy).toBe('project');
+      expect(projectHeads().sort()).toEqual(['alpha', 'beta']);
+      expect(container.querySelector('.ct-groupby-btn.active').dataset.groupBy).toBe('project');
+
+      container.querySelector('.ct-groupby-btn[data-group-by="status"]').click();
+      expect([...document.querySelectorAll('.ct-section')].map(s => s.dataset.section)).toEqual(['working']);
+    });
+  });
+
+  // Nested so Jest runs it after every other case, nested ones included.
+  describe('last', () => {
+    // Keep last: hook agents live in module state and have no per-test teardown
+    test('hook events do not collapse open tabs into a single project row', async () => {
+      const { eventBus, EVENT_TYPES } = require('../../src/renderer/events/ClaudeEventBus');
+      projectsState.set({ projects: [{ id: 'p-alpha', name: 'alpha', path: 'C:/work/alpha' }] });
+      loadWithTerminals([
+        makeTerminal(111, { name: 'alpha', projectId: 'p-alpha', path: 'C:/work/alpha', sessionName: 'tab-one' })
+      ]);
+      await settle();
+      eventBus.emit(EVENT_TYPES.SESSION_START, {}, { projectId: 'p-alpha' });
+      // The handler resolves the branch before it registers the card, and the
+      // decision to hide it lands in the next sweep — so two passes.
+      await settle();
+      await settle();
+
+      expect(rows().length).toBe(1);
+      expect(rows()[0].dataset.agentId).toBe('terminal:111');
+      projectsState.set({ projects: [] });
+    });
   });
 });

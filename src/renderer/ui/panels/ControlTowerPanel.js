@@ -2,10 +2,13 @@
  * ControlTowerPanel
  * One screen answering one question: which Claude session needs me right now?
  *
- * Sessions are grouped by what they need from the user — waiting, working,
- * resting — never by project, because "who is blocked" is the only ordering
- * that makes a board of twelve sessions readable at a glance. The project is
- * a label on the row, not a container.
+ * By default sessions are grouped by what they need from the user — waiting,
+ * working, resting — because "who is blocked" is what makes a board of twelve
+ * sessions readable at a glance. The project is then a label on the row.
+ * When several sessions work the same codebase the other question matters
+ * more, so the board can also be grouped by project (`controlTowerGroupBy`);
+ * inside a project the session that needs an answer still comes first, and
+ * every row keeps the actions its status earns.
  *
  * Only what cannot be done from the row itself sends the user elsewhere:
  * answering a permission or a question, interrupting a turn and replying to a
@@ -1122,7 +1125,7 @@ function _buildReplyRow(agent) {
  * anything that acts in place (buttons, inputs) sits in its own block below it,
  * outside that target, so a mistyped answer never navigates away.
  */
-function _buildSessionHtml(agent, section) {
+function _buildSessionHtml(agent, section, { inProjectGroup = false } = {}) {
   const id = escapeHtml(agent.id);
   const statusLabel = (STATUS_LABELS[agent.status] || (() => agent.status))();
   // Only a turn that is actually in flight can be stopped. An idle session has
@@ -1133,7 +1136,8 @@ function _buildSessionHtml(agent, section) {
   // The session's own name leads; the project is context beside it. With no
   // name of its own the project is the name, and is not repeated.
   const title = agent.sessionName || agent.projectName;
-  const context = agent.sessionName ? agent.projectName : '';
+  // Under a project heading the project is already said once, above the row.
+  const context = agent.sessionName && !inProjectGroup ? agent.projectName : '';
 
   return `
     <div class="ct-session" data-agent-id="${id}" data-status="${escapeHtml(agent.status)}">
@@ -1211,7 +1215,14 @@ function _render() {
     return;
   }
 
-  container.innerHTML = SECTIONS.map(section => {
+  container.dataset.groupBy = _groupBy();
+  container.innerHTML = _groupBy() === 'project'
+    ? _renderByProject(agents)
+    : _renderByStatus(agents);
+}
+
+function _renderByStatus(agents) {
+  return SECTIONS.map(section => {
     // Statuses are listed in the order they should read inside the section, so
     // a finished session sits above a resting one without a second sort key.
     const rows = section.statuses.flatMap(status =>
@@ -1224,6 +1235,92 @@ function _render() {
         <div class="ct-section-rows">${rows.map(a => _buildSessionHtml(a, section)).join('')}</div>
       </section>`;
   }).join('');
+}
+
+// ── Grouping by project ──────────────────────────────────────────────────────
+
+/**
+ * The two ways the board can be read. Status answers "who is blocked"; project
+ * answers "what is going on in this codebase", which is the question when
+ * several sessions work the same repo side by side.
+ */
+const GROUP_MODES = [
+  { id: 'status',  label: () => t('controlTower.groupByStatus') },
+  { id: 'project', label: () => t('controlTower.groupByProject') },
+];
+
+function _groupBy() {
+  const { getSetting } = require('../../state/settings.state');
+  return getSetting('controlTowerGroupBy') === 'project' ? 'project' : 'status';
+}
+
+/** The status section an agent would sit in, so its row keeps the same actions. */
+function _statusSectionOf(agent) {
+  return SECTIONS.find(s => s.statuses.includes(agent.status)) || SECTIONS[SECTIONS.length - 1];
+}
+
+/** Lower is more urgent: waiting first, then working, then resting. */
+function _statusRank(agent) {
+  const sectionIdx = SECTIONS.indexOf(_statusSectionOf(agent));
+  return sectionIdx * 10 + _statusSectionOf(agent).statuses.indexOf(agent.status);
+}
+
+/**
+ * One section per project, in the user's own project order, so a project keeps
+ * its place on the board while its sessions change state. Inside a project the
+ * session that needs an answer still comes first. Sessions with no known
+ * project (a chat that never resolved one) close the list.
+ */
+function _renderByProject(agents) {
+  const groups = new Map();
+  for (const agent of agents) {
+    const key = agent.projectPath || agent.projectName || '';
+    if (!groups.has(key)) groups.set(key, { name: agent.projectName, path: agent.projectPath, rows: [] });
+    groups.get(key).rows.push(agent);
+  }
+
+  const order = _getAllProjects();
+  const position = (g) => {
+    const idx = order.findIndex(p => (g.path && p.path === g.path) || p.name === g.name);
+    return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
+  };
+  const sorted = [...groups.values()].sort((a, b) =>
+    position(a) - position(b) || String(a.name).localeCompare(String(b.name)));
+
+  return sorted.map(group => {
+    const rows = group.rows.sort((a, b) =>
+      _statusRank(a) - _statusRank(b) || _getLastActivityTs(b) - _getLastActivityTs(a));
+    const waiting = rows.filter(a => _statusSectionOf(a).id === 'waiting').length;
+    const trailing = waiting
+      ? `<span class="ct-project-waiting">${escapeHtml(t('controlTower.projectWaiting', { count: waiting }))}</span>`
+      : '';
+    return `
+      <section class="ct-section ct-section-project" data-section="project"
+               data-project="${escapeHtml(group.path || group.name || '')}"${waiting ? ' data-attention="true"' : ''}>
+        ${sectionHeadHtml({ icon: 'projects', title: group.name || t('controlTower.unknownProject'), count: rows.length, trailing })}
+        <div class="ct-section-rows">${rows.map(a =>
+          _buildSessionHtml(a, _statusSectionOf(a), { inProjectGroup: true })).join('')}</div>
+      </section>`;
+  }).join('');
+}
+
+/** Wire the Status / Project switch and reflect the stored choice on it. */
+function _wireGroupBy(groupEl) {
+  if (!groupEl) return;
+  const sync = () => groupEl.querySelectorAll('.ct-groupby-btn').forEach(btn => {
+    const on = btn.dataset.groupBy === _groupBy();
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-checked', String(on));
+  });
+  sync();
+  groupEl.addEventListener('click', (e) => {
+    const btn = e.target.closest?.('.ct-groupby-btn');
+    if (!btn || btn.dataset.groupBy === _groupBy()) return;
+    const { setSetting } = require('../../state/settings.state');
+    setSetting('controlTowerGroupBy', btn.dataset.groupBy);
+    sync();
+    _render();
+  });
 }
 
 /**
@@ -1508,6 +1605,11 @@ function loadPanel(container) {
           <p class="panel-description">${escapeHtml(t('controlTower.panelDescription'))}</p>
         </div>
         <div class="ct-header-right">
+          <div class="ct-groupby" role="radiogroup" aria-label="${escapeHtml(t('controlTower.groupBy'))}">
+            <span class="ct-groupby-label">${escapeHtml(t('controlTower.groupBy'))}</span>
+            ${GROUP_MODES.map(mode => `
+            <button type="button" class="ct-groupby-btn" role="radio" data-group-by="${mode.id}">${escapeHtml(mode.label())}</button>`).join('')}
+          </div>
           <span class="ct-head-stat">
             <strong id="ct-active-count">0</strong>
             <span>${escapeHtml(t('controlTower.activeAgents'))}</span>
@@ -1534,6 +1636,7 @@ function loadPanel(container) {
   _incidentCleanup = require('../components/ControlTowerIncidents').mount(container.querySelector('#ct-incidents'));
 
   document.getElementById('ct-spawn-btn').onclick = _openSpawnModal;
+  _wireGroupBy(container.querySelector('.ct-groupby'));
   _wireBoard(document.getElementById('ct-agents-container'));
 
   // Paint what is already known, then again once the sweep has run: terminal

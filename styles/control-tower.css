@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════════════════
    Control Tower — one board, three questions
 
-   Grouped by what a session needs from the user, never by project.
+   Grouped by what a session needs from the user by default, or by project
+   when the user switches to that reading.
    Colour is reserved for meaning: the status dot and, in the section that
    needs an answer, a tinted edge. Everything else is the app's plain
    surfaces. The section heads are the dashboard's own (`.dash-head`), so
@@ -44,6 +45,48 @@
   font-weight: 600;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* Status / Project switch. A compact segmented control: it changes how the
+   board is read, not what is on it, so it sits with the figures. */
+.ct-groupby {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
+
+.ct-groupby-label {
+  padding: 0 6px 0 4px;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ct-groupby-btn {
+  padding: 3px 10px;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.ct-groupby-btn:hover { color: var(--text-primary); }
+
+.ct-groupby-btn.active {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.ct-groupby-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* ── Body ──────────────────────────────────────────────────── */
@@ -102,6 +145,20 @@
    a glance finds the only rows that are the user's turn. */
 .ct-section[data-section="waiting"] .ct-session {
   border-color: color-mix(in srgb, var(--ct-tone) 38%, var(--border-color));
+}
+
+/* Grouped by project, the rows that want an answer are scattered across
+   sections, so they carry the edge themselves. */
+.ct-section-project .ct-session[data-status="WAITING"],
+.ct-section-project .ct-session[data-status="ERROR"] {
+  border-color: color-mix(in srgb, var(--ct-tone) 38%, var(--border-color));
+}
+
+.ct-project-waiting {
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--warning);
+  white-space: nowrap;
 }
 
 .ct-row {

@@ -147,6 +147,7 @@ const defaultSettings = {
   navigationMode: null, // 'tabs' | 'sidebar' | null = never chosen, ask once on next launch
   tabsOrder: null, // null = canonical order, otherwise array of all tabIds in custom order
   parallelMaxAgents: 3, // Default number of parallel agents for Parallel Task Manager (1-10)
+  controlTowerGroupBy: 'status', // 'status' | 'project' - how the Control Tower board groups sessions
   maxTurns: null, // null = no limit (SDK/CLI default), or a cap on API round-trips for the whole tab
   contextHandoffEnabled: false, // Past the threshold below, a chat writes a handoff summary and continues in a new session
   contextHandoffThreshold: 500000, // Context window occupancy (tokens) that triggers the handoff

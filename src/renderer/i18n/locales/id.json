@@ -2693,6 +2693,16 @@
     "sectionResting": "Sedang diam",
     "sectionWaiting": "Menunggu Anda",
     "sectionWorking": "Sedang bekerja",
+
+    "groupBy": "Kelompokkan menurut",
+
+    "groupByStatus": "Status",
+
+    "groupByProject": "Proyek",
+
+    "projectWaiting": "{count} menunggu",
+
+    "unknownProject": "Tanpa proyek",
     "sendReply": "Kirim",
     "spawnAgent": "Mulai chat",
     "spawnTitle": "Pilih proyek",
